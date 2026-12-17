@@ -12,7 +12,7 @@ const CONFIG_KEY = 'mci-backend-config';
 /** Configuration : variables de build (VITE_*) ou saisie dans les Réglages (stockée sur l'appareil). */
 export function loadConfig(): BackendConfig | null {
   const envUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) as string | undefined;
   if (envUrl && envKey && !envUrl.includes('VOTRE-PROJET')) return { url: envUrl, anonKey: envKey };
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
