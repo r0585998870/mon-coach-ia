@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { PushResult, RemoteProvider, ServerSession, SessionData } from '../lib/types';
-import { NetworkError } from '../lib/types';
+import type { MediaRemote, MediaRow, PushResult, RemoteProvider, ServerSession, SessionData } from '../lib/types';
+import { NetworkError, SchemaMissingError } from '../lib/types';
 
 export interface BackendConfig {
   url: string;
@@ -116,5 +116,77 @@ export class SupabaseProvider implements RemoteProvider {
       .order('version', { ascending: false });
     if (error) wrap(error);
     return data ?? [];
+  }
+}
+
+/* ------------------------------------------------------------------ Médias (phase 2) */
+const BUCKET = 'media';
+
+function mediaError(error: any): never {
+  if (isNetworkError(error)) throw new NetworkError();
+  const msg = String(error?.message ?? error ?? '');
+  const code = String(error?.code ?? error?.statusCode ?? '');
+  // Migration 0002 non appliquée : colonne ou espace de stockage absents
+  if (['42703', 'PGRST204', '42P01', 'PGRST205'].includes(code) || /bucket not found|server_seq|schema cache/i.test(msg)) {
+    throw new SchemaMissingError();
+  }
+  throw new Error((msg || 'Erreur serveur') + (code ? ` (${code})` : ''));
+}
+
+async function guard<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof NetworkError || e instanceof SchemaMissingError) throw e;
+    if (isNetworkError(e)) throw new NetworkError();
+    throw e;
+  }
+}
+
+export class SupabaseMediaRemote implements MediaRemote {
+  constructor(private sb: SupabaseClient) {}
+
+  uploadFile(path: string, data: ArrayBuffer, contentType: string) {
+    return guard(async () => {
+      const { error } = await this.sb.storage.from(BUCKET).upload(path, data, { contentType, upsert: true, cacheControl: '31536000' });
+      if (error) mediaError(error);
+    });
+  }
+
+  removeFile(path: string) {
+    return guard(async () => {
+      const { error } = await this.sb.storage.from(BUCKET).remove([path]);
+      if (error) mediaError(error);
+    });
+  }
+
+  downloadFile(path: string) {
+    return guard(async () => {
+      const { data, error } = await this.sb.storage.from(BUCKET).download(path);
+      if (error || !data) mediaError(error ?? new Error('Fichier introuvable'));
+      return data.arrayBuffer();
+    });
+  }
+
+  upsertMedia(row: MediaRow) {
+    return guard(async () => {
+      const { server_seq: _ignored, ...payload } = row;
+      const { data, error } = await this.sb.from('session_media').upsert(payload, { onConflict: 'id' }).select().single();
+      if (error) mediaError(error);
+      return data as MediaRow;
+    });
+  }
+
+  pullMedia(since: number, limit: number) {
+    return guard(async () => {
+      const { data, error } = await this.sb
+        .from('session_media')
+        .select('id, session_id, user_id, type, storage_path, mime_type, size_bytes, duration_seconds, transcription, ocr_text, created_at, deleted_at, server_seq')
+        .gt('server_seq', since)
+        .order('server_seq', { ascending: true })
+        .limit(limit);
+      if (error) mediaError(error);
+      return (data ?? []) as MediaRow[];
+    });
   }
 }

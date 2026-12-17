@@ -4,6 +4,11 @@ import { DEVICES, METRIC_TEMPLATES, MUSCLES, OBJECTIVES, PROGRAM_SUGGESTIONS, de
 import { fromLocalInput, toLocalInput, uuid } from '../lib/util';
 import { EMS_INTENSITY_NOTE, fatigueWarning, painWarning } from '../lib/safety';
 import { Notice, Scale } from './common';
+import { useApp } from '../app/context';
+import { extractFromText, type Suggestion } from '../lib/extract';
+import { MAX_PHOTOS_PER_SESSION, compressPhoto } from '../lib/media';
+import { readTextFromImage } from '../lib/ocr';
+import { DictateButton, MediaList, PhotoButtons, SuggestionPanel, VoiceRecorder, useSessionMedia, type DraftMedia } from './media';
 
 interface Props {
   initial?: SessionData;
@@ -52,6 +57,19 @@ export function SessionForm({ initial, onSave, onCancel }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isEms = deviceInfo(d.device_type).ems;
+  const { media, userId } = useApp();
+
+  // Photos et notes vocales : nouvelles (pas encore enregistrées) et existantes (modification)
+  const existing = useSessionMedia(initial ? start.id : null);
+  const [drafts, setDrafts] = useState<DraftMedia[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const shownMedia = [...existing.filter((m) => !removed.includes(m.id)), ...drafts];
+  const photoCount = shownMedia.filter((m) => m.type === 'photo').length;
+  const [ocrBusy, setOcrBusy] = useState<{ p: number; step: string } | null>(null);
+  const [panel, setPanel] = useState<{ suggestions: Suggestion[]; text: string; key: string } | null>(null);
+  // Valeurs reprises d'une photo : si elles ne sont pas retouchées, elles gardent la mention « lue sur photo »
+  const [ocrFilled, setOcrFilled] = useState<Record<string, string>>({});
+  const [mediaErr, setMediaErr] = useState<string | null>(null);
 
   // Intensités EMS par canal / zone
   const [channels, setChannels] = useState<ChannelRow[]>(() => {
@@ -85,6 +103,66 @@ export function SessionForm({ initial, onSave, onCancel }: Props) {
         : [...x.muscles, { muscle_code: code, relation: 'direct', confidence: null }]
     }));
 
+  async function onPhoto(file: File) {
+    setMediaErr(null);
+    setPanel(null);
+    if (photoCount >= MAX_PHOTOS_PER_SESSION) return setMediaErr(`${MAX_PHOTOS_PER_SESSION} photos maximum par séance.`);
+    let blob: Blob;
+    try {
+      blob = await compressPhoto(file);
+    } catch (e) {
+      return setMediaErr(e instanceof Error ? e.message : 'Photo illisible.');
+    }
+    const draft: DraftMedia = { id: uuid(), type: 'photo', mime_type: 'image/jpeg', data: await blob.arrayBuffer(), duration_seconds: null, ocr_text: null };
+    setDrafts((xs) => [...xs, draft]);
+    setOcrBusy({ p: 0, step: 'Préparation du lecteur…' });
+    try {
+      const text = await readTextFromImage(blob, (p, step) => setOcrBusy({ p, step }));
+      setDrafts((xs) => xs.map((x) => (x.id === draft.id ? { ...x, ocr_text: text.trim().slice(0, 10000) || null } : x)));
+      setPanel({ suggestions: extractFromText(text, d.device_type), text, key: draft.id });
+    } catch {
+      setMediaErr(
+        navigator.onLine
+          ? 'Lecture automatique impossible sur cet appareil. La photo est bien jointe : saisissez les valeurs à la main.'
+          : 'La lecture automatique doit être téléchargée une première fois avec Internet. La photo est bien jointe.'
+      );
+    } finally {
+      setOcrBusy(null);
+    }
+  }
+
+  function applySuggestions(list: Suggestion[]) {
+    const filled: Record<string, string> = {};
+    for (const s of list) {
+      const v = s.value.trim();
+      if (s.kind === 'duration') {
+        setMinutes(v);
+        filled.duration = v;
+      } else if (s.kind === 'metric') {
+        setFields((f) => ({ ...f, [s.key]: v }));
+        filled['m:' + s.key] = v;
+      } else if (s.kind === 'channel') {
+        const label = s.key;
+        setChannels((cs) => {
+          const same = cs.findIndex((c) => c.label.trim().toLowerCase() === label.toLowerCase());
+          if (same >= 0) return cs.map((c, j) => (j === same ? { ...c, value: v } : c));
+          const blank = cs.findIndex((c) => !c.label.trim() && !c.value.trim());
+          if (blank >= 0) return cs.map((c, j) => (j === blank ? { ...c, label, value: v } : c));
+          return [...cs, { key: uuid(), label, value: v }];
+        });
+        filled['c:' + label.toLowerCase()] = v;
+      } else if (s.kind === 'muscle') {
+        setD((x) =>
+          x.muscles.some((m) => m.muscle_code === s.key) ? x : { ...x, muscles: [...x.muscles, { muscle_code: s.key, relation: 'direct', confidence: null }] }
+        );
+      }
+    }
+    setOcrFilled((f) => ({ ...f, ...filled }));
+    setPanel(null);
+  }
+
+  const srcFor = (k: string, v: string): Metric['source'] => (ocrFilled[k] != null && ocrFilled[k] === v.trim() ? 'photo_ocr' : 'manual');
+
   const parseNum = (s: string): number | null => {
     const v = s.trim().replace(',', '.');
     if (!v) return null;
@@ -105,14 +183,14 @@ export function SessionForm({ initial, onSave, onCancel }: Props) {
         const v = parseNum(c.value);
         if (v == null) continue;
         if (Number.isNaN(v) || v < 0 || v > 999) return setError(`Intensité invalide pour « ${c.label || 'zone'} ».`);
-        metrics.push({ metric_key: 'intensite', value_numeric: v, value_text: null, unit: 'niveau', channel_or_electrode: c.label.trim() || null, source: 'manual', confirmed: true });
+        metrics.push({ metric_key: 'intensite', value_numeric: v, value_text: null, unit: 'niveau', channel_or_electrode: c.label.trim() || null, source: srcFor('c:' + c.label.trim().toLowerCase(), c.value), confirmed: true });
       }
     }
     for (const t of METRIC_TEMPLATES[d.device_type]) {
       const v = parseNum(fields[t.key] ?? '');
       if (v == null) continue;
       if (Number.isNaN(v) || (t.min != null && v < t.min) || (t.max != null && v > t.max)) return setError(`${t.label} : valeur hors limites.`);
-      metrics.push({ metric_key: t.key, value_numeric: v, value_text: null, unit: t.unit, channel_or_electrode: null, source: 'manual', confirmed: true });
+      metrics.push({ metric_key: t.key, value_numeric: v, value_text: null, unit: t.unit, channel_or_electrode: null, source: srcFor('m:' + t.key, fields[t.key] ?? ''), confirmed: true });
     }
     for (const c of custom) {
       if (!c.name.trim() || !c.value.trim()) continue;
@@ -138,9 +216,17 @@ export function SessionForm({ initial, onSave, onCancel }: Props) {
       metrics
     };
     setSaving(true);
+    const added: string[] = [];
     try {
+      if (!userId) throw new Error('Aucun compte actif');
+      for (const m of drafts) {
+        await media.add(userId, data.id, m);
+        added.push(m.id);
+      }
+      for (const id of removed) await media.remove(userId, id);
       await onSave(data);
     } catch (err) {
+      for (const id of added) await media.db.media.delete(id);
       setError(err instanceof Error ? err.message : String(err));
       setSaving(false);
     }
@@ -205,6 +291,38 @@ export function SessionForm({ initial, onSave, onCancel }: Props) {
           ))}
         </datalist>
       </label>
+
+      <fieldset>
+        <legend>Photos et notes vocales</legend>
+        <p className="muted small">
+          Prenez l’écran de l’appareil en photo : les chiffres sont lus sur votre appareil et vous les confirmez avant qu’ils soient repris.
+          Choisissez d’abord l’appareil ci-dessus.
+        </p>
+        <div className="btn-row">
+          <PhotoButtons onPicked={onPhoto} disabled={!!ocrBusy} />
+          <VoiceRecorder onDone={(m) => setDrafts((xs) => [...xs, m])} />
+        </div>
+        {ocrBusy && (
+          <div className="ocr-progress" role="status">
+            <span className="small">{ocrBusy.step}</span>
+            <progress max={1} value={ocrBusy.p} />
+          </div>
+        )}
+        {mediaErr && <Notice kind="warn">{mediaErr}</Notice>}
+        {panel && (
+          <SuggestionPanel key={panel.key} suggestions={panel.suggestions} ocrText={panel.text} onApply={applySuggestions} onDismiss={() => setPanel(null)} />
+        )}
+        {shownMedia.length > 0 && (
+          <MediaList
+            items={shownMedia}
+            onRemove={(id) => {
+              if (drafts.some((x) => x.id === id)) setDrafts((xs) => xs.filter((x) => x.id !== id));
+              else setRemoved((r) => [...r, id]);
+              if (panel?.key === id) setPanel(null);
+            }}
+          />
+        )}
+      </fieldset>
 
       {isEms && (
         <fieldset>
@@ -294,9 +412,8 @@ export function SessionForm({ initial, onSave, onCancel }: Props) {
           Commentaire
           <textarea rows={3} value={d.notes ?? ''} onChange={(e) => set('notes', e.target.value)} maxLength={5000} placeholder="Sensations, remarques…" />
         </label>
+        <DictateButton onText={(t) => setD((x) => ({ ...x, notes: ((x.notes ?? '').trimEnd() + (x.notes?.trim() ? ' ' : '') + t).slice(0, 5000) }))} />
       </fieldset>
-
-      <Notice>Photos de l’écran et notes vocales arriveront en phase 2.</Notice>
 
       {error && <Notice kind="danger">{error}</Notice>}
       <div className="form-actions">

@@ -32,10 +32,18 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // Le lecteur de texte (≈ 8 Mo) n'est téléchargé qu'au premier usage, puis gardé pour le hors-ligne
+        globIgnores: ['**/ocr/**'],
         navigateFallback: 'index.html',
         // Les appels Supabase ne sont jamais mis en cache par le service worker :
         // les données hors ligne vivent dans IndexedDB.
-        runtimeCaching: []
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes('/ocr/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'ocr-v1', expiration: { maxEntries: 10 } }
+          }
+        ]
       }
     })
   ],

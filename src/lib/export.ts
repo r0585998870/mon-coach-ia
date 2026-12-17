@@ -1,12 +1,14 @@
-import type { LocalSession } from './types';
+import type { LocalMedia, LocalSession } from './types';
 import { deviceInfo, muscleLabel } from './catalog';
 
-export function exportJSON(rows: LocalSession[]): string {
+export function exportJSON(rows: LocalSession[], media: LocalMedia[] = []): string {
   return JSON.stringify(
     {
-      format: 'mon-coach-ia/v1',
+      format: 'mon-coach-ia/v2',
       exported_at: new Date().toISOString(),
-      sessions: rows.map((r) => ({ ...r.data, version: r.base?.version ?? null, sync_state: r.sync_state }))
+      sessions: rows.map((r) => ({ ...r.data, version: r.base?.version ?? null, sync_state: r.sync_state })),
+      // Photos et notes vocales : description et texte lu (les fichiers eux-mêmes restent sur le serveur)
+      media: media.map(({ data: _d, sync_state, uploaded: _u, last_error: _e, ...m }) => ({ ...m, sync_state }))
     },
     null,
     2

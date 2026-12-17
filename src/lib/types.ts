@@ -73,6 +73,51 @@ export interface RemoteProvider {
   fetchRevisions?(sessionId: string): Promise<{ version: number; changed_at: string; snapshot: Partial<ServerSession> }[]>;
 }
 
+/* ------------------------------------------------------------------ Médias (phase 2) */
+export type MediaKind = 'photo' | 'audio';
+
+/** Ligne de la table serveur session_media. */
+export interface MediaRow {
+  id: string;
+  session_id: string;
+  user_id: string;
+  type: MediaKind;
+  storage_path: string;
+  mime_type: string;
+  size_bytes: number;
+  duration_seconds: number | null;
+  transcription: string | null;
+  ocr_text: string | null;
+  created_at: string;
+  deleted_at: string | null;
+  server_seq?: number;
+}
+
+/** Média sur l'appareil : métadonnées + contenu du fichier (null tant qu'il n'est pas téléchargé). */
+export interface LocalMedia extends MediaRow {
+  data: ArrayBuffer | null;
+  sync_state: 'pending' | 'synced';
+  uploaded: boolean;
+  last_error?: string | null;
+}
+
+/** Accès distant aux médias (fichiers + métadonnées). */
+export interface MediaRemote {
+  uploadFile(path: string, data: ArrayBuffer, contentType: string): Promise<void>;
+  removeFile(path: string): Promise<void>;
+  downloadFile(path: string): Promise<ArrayBuffer>;
+  upsertMedia(row: MediaRow): Promise<MediaRow>;
+  pullMedia(since: number, limit: number): Promise<MediaRow[]>;
+}
+
+/** Le serveur n'a pas encore reçu la mise à jour 0002 (photos et notes vocales). */
+export class SchemaMissingError extends Error {
+  constructor(message = 'Mise à jour du serveur nécessaire (migration 0002)') {
+    super(message);
+    this.name = 'SchemaMissingError';
+  }
+}
+
 export class NetworkError extends Error {
   constructor(message = 'Réseau indisponible') {
     super(message);

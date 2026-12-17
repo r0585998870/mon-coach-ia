@@ -58,6 +58,24 @@ Vous n'avez **rien à installer sur votre PC** : l'application est hébergée en
 3. PC éteint pendant tout ce temps : allumez-le et ouvrez l'application. La séance apparaît.
 4. Modifiez-la sur le PC, puis ouvrez le téléphone : la modification y est.
 
+## Phase 2 — Mise à jour du serveur (une seule fois, 2 minutes)
+
+Pour que les photos et notes vocales passent d'un appareil à l'autre :
+
+1. Ouvrez [supabase.com](https://supabase.com), connectez-vous, puis ouvrez le projet **mon-coach-ia**.
+2. Menu de gauche : **SQL Editor**, puis **New query**.
+3. Collez tout le contenu du fichier `supabase/migrations/0002_media.sql`, puis cliquez sur **Run**. Le message attendu est « Success. No rows returned ».
+4. Dans l'application, sur chaque appareil : Réglages → **Synchroniser maintenant**.
+
+Tant que ce n'est pas fait, rien n'est perdu : les photos restent sur l'appareil où elles ont été prises, et les séances se synchronisent normalement.
+
+## Phase 2 — Utilisation
+
+- **Photo de l'écran** : dans une séance, choisissez d'abord l'appareil, puis appuyez sur « 📷 Photo de l'écran ». Les chiffres lus apparaissent : décochez ou corrigez ce qui est faux, puis appuyez sur « Reprendre ».
+- La première lecture télécharge le lecteur (environ 8 Mo, une seule fois). Ensuite, elle fonctionne même sans Internet.
+- **Note vocale** : « 🎙️ Note vocale », puis « Arrêter ». La première fois, autorisez le micro.
+- **Dictée** : « 🎤 Dicter » sous le commentaire écrit ce que vous dites. Elle demande Internet.
+
 ## Questions fréquentes
 
 - **Je n'ai plus Internet** : tout continue de fonctionner, la synchronisation reprend toute seule.

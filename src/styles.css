@@ -31,7 +31,7 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 textarea { resize: vertical; }
 label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; }
-fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem; margin: 0; display: flex; flex-direction: column; gap: 0.7rem; }
+fieldset { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 0.8rem; margin: 0; display: flex; flex-direction: column; gap: 0.7rem; }
 legend { padding: 0 0.3rem; font-weight: 600; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0; width: 100%; }
 
@@ -170,4 +170,39 @@ main { padding: 1rem; }
   main { padding: 1.5rem; }
   .filters { flex-direction: row; flex-wrap: wrap; }
   .filters > * { flex: 1 1 200px; }
+}
+
+/* ---------------------------------------------------------------- Phase 2 : photos, audio, dictée */
+.btn.rec { background: rgba(242, 112, 107, 0.15); color: var(--danger); border-color: var(--danger); }
+.warn-text { color: var(--warn); }
+.dictate, .recorder { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ocr-progress { display: flex; flex-direction: column; gap: 0.3rem; }
+.ocr-progress progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.suggest { padding: 0.9rem; display: flex; flex-direction: column; gap: 0.55rem; border-color: var(--accent); }
+.suggest p { margin: 0; }
+.sg-row { display: grid; grid-template-columns: 28px 1fr minmax(120px, 44%); align-items: center; gap: 0.5rem; }
+.sg-row.off { opacity: 0.5; }
+.sg-row input[type='checkbox'] { width: 22px; min-height: 22px; height: 22px; accent-color: var(--accent); }
+.sg-val { display: flex; align-items: center; gap: 0.35rem; }
+.sg-val input { min-height: 40px; padding: 0.45rem 0.6rem; text-align: right; }
+.ocr-text { white-space: pre-wrap; font-size: 0.8rem; color: var(--muted); background: var(--bg2); padding: 0.6rem; border-radius: 10px; margin: 0.4rem 0 0; max-height: 220px; overflow: auto; }
+details summary { cursor: pointer; padding: 0.2rem 0; }
+.m-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
+.m-tile { position: relative; margin: 0; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--bg2); border: 1px solid var(--line); }
+.m-open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.m-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.m-missing { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; font-size: 1.4rem; text-align: center; }
+.m-remove { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 1.1rem; cursor: pointer; }
+.m-audio { display: flex; align-items: center; gap: 0.5rem; }
+.m-audio audio { flex: 1; min-width: 0; height: 42px; }
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8rem; padding: 1rem; }
+.lightbox img { max-width: 100%; max-height: 82dvh; object-fit: contain; border-radius: 8px; }
+.src-tag { margin-left: 0.35rem; font-size: 0.8rem; }
+
+/* Marges plus confortables sur téléphone (le contenu ne touche plus les bords) */
+@media (max-width: 699px) {
+  main { padding: 1.1rem 1.25rem; }
+  .topbar { padding-left: 1.25rem; padding-right: 1.25rem; }
+  fieldset { padding: 0.9rem 0.95rem; }
+  .screen { gap: 1.15rem; }
 }

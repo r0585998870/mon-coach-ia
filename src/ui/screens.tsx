@@ -9,6 +9,7 @@ import { FIELD_LABELS, normalize, type SyncField } from '../sync/merge';
 import { resolveConflict } from '../sync/engine';
 import { Notice, Section, SessionCard, SyncBadge } from './common';
 import { SessionForm } from './SessionForm';
+import { DictateButton, SessionMediaSection } from './media';
 
 function useSessions() {
   const { store, userId } = useApp();
@@ -105,6 +106,7 @@ export function NewSessionScreen() {
         <Notice kind="ok">Séance enregistrée sur cet appareil. Elle sera synchronisée dès que possible.</Notice>
         <Section title="Comment vous sentez-vous maintenant ?">
           <textarea rows={3} value={recovery} onChange={(e) => setRecovery(e.target.value)} placeholder="ex. jambes lourdes, bonne sensation…" maxLength={2000} />
+          <DictateButton onText={(t) => setRecovery((r) => (r.trimEnd() + (r.trim() ? ' ' : '') + t).slice(0, 2000))} />
           <p className="muted small">Pensez à noter demain comment vous avez récupéré (dans le détail de la séance).</p>
           <div className="form-actions">
             <button className="btn ghost" onClick={() => go('/')}>Passer</button>
@@ -309,7 +311,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
           <table className="tbl">
             <tbody>
               {ems.map((m, i) => (
-                <tr key={i}><td>{m.channel_or_electrode ?? '—'}</td><td>{fmtNum(m.value_numeric)} {m.unit}</td></tr>
+                <tr key={i}><td>{m.channel_or_electrode ?? '—'}{m.source === 'photo_ocr' && <span className="src-tag" title="Lue sur la photo puis confirmée">📷</span>}</td><td>{fmtNum(m.value_numeric)} {m.unit}</td></tr>
               ))}
             </tbody>
           </table>
@@ -321,13 +323,14 @@ export function SessionDetailScreen({ id }: { id: string }) {
           <table className="tbl">
             <tbody>
               {other.map((m, i) => (
-                <tr key={i}><td>{metricLabel(m.metric_key)}</td><td>{m.value_numeric != null ? fmtNum(m.value_numeric) : m.value_text} {m.unit}</td></tr>
+                <tr key={i}><td>{metricLabel(m.metric_key)}{m.source === 'photo_ocr' && <span className="src-tag" title="Lue sur la photo puis confirmée">📷</span>}</td><td>{m.value_numeric != null ? fmtNum(m.value_numeric) : m.value_text} {m.unit}</td></tr>
               ))}
             </tbody>
           </table>
         </Section>
       )}
       {d.notes && <Section title="Commentaire"><p className="prewrap">{d.notes}</p></Section>}
+      <SessionMediaSection sessionId={d.id} />
 
       <Section title="Récupération">
         {recovery === null ? (
@@ -340,6 +343,7 @@ export function SessionDetailScreen({ id }: { id: string }) {
         ) : (
           <>
             <textarea rows={3} value={recovery} onChange={(e) => setRecovery(e.target.value)} maxLength={2000} placeholder="ex. le lendemain : courbatures légères aux cuisses" />
+            <DictateButton onText={(t) => setRecovery((r) => ((r ?? '').trimEnd() + (r?.trim() ? ' ' : '') + t).slice(0, 2000))} />
             <div className="form-actions">
               <button className="btn ghost" onClick={() => setRecovery(null)}>Annuler</button>
               <button className="btn primary" onClick={async () => { await store.save(userId!, { ...d, recovery_note: recovery.trim() || null }); setRecovery(null); runSync(); }}>

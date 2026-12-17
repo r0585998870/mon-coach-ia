@@ -2,13 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session as AuthSession, SupabaseClient } from '@supabase/supabase-js';
 import { LocalDB, SessionStore } from '../db/local';
 import { SyncEngine, type SyncReport } from '../sync/engine';
-import { getClient, loadConfig, SupabaseProvider, type BackendConfig } from '../backend/supabase';
+import { getClient, loadConfig, SupabaseMediaRemote, SupabaseProvider, type BackendConfig } from '../backend/supabase';
+import { MediaStore } from '../db/media';
+import { MediaSync, type MediaReport } from '../sync/media';
 
 export const LOCAL_USER = 'local';
 
 export interface SyncStatus {
   running: boolean;
   lastReport: SyncReport | null;
+  mediaReport: MediaReport | null;
   lastSyncAt: string | null;
 }
 
@@ -25,6 +28,8 @@ interface AppCtx {
   wantsLocal: boolean;
   setLocalMode: (v: boolean) => void;
   store: SessionStore;
+  media: MediaStore;
+  mediaSync: MediaSync | null;
   online: boolean;
   sync: SyncStatus;
   runSync: () => Promise<SyncReport | null>;
@@ -35,6 +40,7 @@ interface AppCtx {
 const Ctx = createContext<AppCtx | null>(null);
 const db = new LocalDB();
 const store = new SessionStore(db);
+const media = new MediaStore(db);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [config, setConfigState] = useState<BackendConfig | null>(() => loadConfig());
@@ -42,7 +48,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [localMode, setLocalModeState] = useState(() => localStorage.getItem('mci-local-mode') === '1');
   const [online, setOnline] = useState(() => navigator.onLine);
-  const [sync, setSync] = useState<SyncStatus>({ running: false, lastReport: null, lastSyncAt: null });
+  const [sync, setSync] = useState<SyncStatus>({ running: false, lastReport: null, mediaReport: null, lastSyncAt: null });
 
   const sb = useMemo(() => (config ? getClient(config) : null), [config]);
 
@@ -100,16 +106,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     store.getMeta<string | null>(`lastSync:${userId}`, null).then((v) => setSync((s) => ({ ...s, lastSyncAt: v })));
   }, [userId]);
 
+  const mediaSync = useMemo(
+    () => (sb && authSession ? new MediaSync(db, new SupabaseMediaRemote(sb), authSession.user.id) : null),
+    [sb, authSession?.user.id]
+  );
+
   const engineRef = useRef(engine);
   engineRef.current = engine;
+  const mediaRef = useRef(mediaSync);
+  mediaRef.current = mediaSync;
 
   const runSync = useCallback(async () => {
     const e = engineRef.current;
     if (!e) return null;
     setSync((s) => ({ ...s, running: true }));
     const report = await e.sync();
+    // Les photos et notes vocales partent après les séances (une photo dépend de sa séance)
+    const mediaReport = !report.offline && mediaRef.current ? await mediaRef.current.sync() : null;
     const lastSyncAt = report.offline ? null : new Date().toISOString();
-    setSync((s) => ({ running: false, lastReport: report, lastSyncAt: lastSyncAt ?? s.lastSyncAt }));
+    setSync((s) => ({ running: false, lastReport: report, mediaReport: mediaReport ?? s.mediaReport, lastSyncAt: lastSyncAt ?? s.lastSyncAt }));
     return report;
   }, []);
 
@@ -140,6 +155,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     wantsLocal: localMode,
     setLocalMode,
     store,
+    media,
+    mediaSync,
     online,
     sync,
     runSync,

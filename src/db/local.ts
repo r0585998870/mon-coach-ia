@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
-import type { LocalSession, SessionData } from '../lib/types';
+import type { LocalMedia, LocalSession, SessionData } from '../lib/types';
 import { uuid } from '../lib/util';
+import { mediaPath } from '../lib/media';
 
 export interface MetaRow {
   key: string;
@@ -10,12 +11,17 @@ export interface MetaRow {
 export class LocalDB extends Dexie {
   sessions!: Table<LocalSession, string>;
   meta!: Table<MetaRow, string>;
+  media!: Table<LocalMedia, string>;
 
   constructor(name = 'mon-coach-ia') {
     super(name);
     this.version(1).stores({
       sessions: 'id, user_id, [user_id+started_at], sync_state',
       meta: 'key'
+    });
+    // Phase 2 : photos et notes vocales (fichiers gardés sur l'appareil, envoyés ensuite)
+    this.version(2).stores({
+      media: 'id, user_id, session_id, sync_state'
     });
   }
 }
@@ -82,9 +88,13 @@ export class SessionStore {
   /** Rattache les séances du mode local (sans compte) à un compte. */
   async adoptLocalSessions(fromUser: string, toUser: string) {
     const rows = await this.db.sessions.where('user_id').equals(fromUser).toArray();
-    await this.db.transaction('rw', this.db.sessions, async () => {
+    const media = await this.db.media.where('user_id').equals(fromUser).toArray();
+    await this.db.transaction('rw', this.db.sessions, this.db.media, async () => {
       for (const r of rows) {
         await this.db.sessions.put({ ...r, user_id: toUser, base: null, sync_state: 'pending', op_id: uuid(), conflict: null });
+      }
+      for (const m of media) {
+        await this.db.media.put({ ...m, user_id: toUser, storage_path: mediaPath(toUser, m.session_id, m.id, m.mime_type), sync_state: 'pending', uploaded: false });
       }
     });
     return rows.length;

@@ -6,12 +6,16 @@ import { AuthScreen, OnboardingScreen, SettingsScreen, useOnboardingDone } from 
 import { EditSessionScreen, HistoryScreen, HomeScreen, NewSessionScreen, SessionDetailScreen } from './ui/screens';
 
 function SyncChip() {
-  const { authSession, online, sync, store, userId, runSync } = useApp();
-  const pending = useLiveQuery(() => (userId ? store.pendingCount(userId) : 0), [userId], 0);
+  const { authSession, online, sync, store, media, userId, runSync } = useApp();
+  const pending = useLiveQuery(
+    async () => (userId ? (await store.pendingCount(userId)) + (sync.mediaReport?.schemaMissing ? 0 : await media.pendingCount(userId)) : 0),
+    [userId, sync.mediaReport?.schemaMissing],
+    0
+  );
   if (!authSession) return <span className="chip-status local">Local</span>;
   if (!online) return <span className="chip-status off">Hors ligne{pending ? ` · ${pending} en attente` : ''}</span>;
   if (sync.running) return <span className="chip-status run">Synchro…</span>;
-  if (sync.lastReport?.errors.length) return <button className="chip-status err" onClick={runSync}>Erreur de synchro · réessayer</button>;
+  if (sync.lastReport?.errors.length || sync.mediaReport?.errors.length) return <button className="chip-status err" onClick={runSync}>Erreur de synchro · réessayer</button>;
   if (pending) return <button className="chip-status warn" onClick={runSync}>{pending} en attente</button>;
   return <span className="chip-status ok">Synchronisé</span>;
 }

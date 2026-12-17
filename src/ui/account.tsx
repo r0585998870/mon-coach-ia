@@ -1,3 +1,4 @@
+import { StorageSettings } from './media';
 import { useEffect, useState } from 'react';
 import { useApp, LOCAL_USER } from '../app/context';
 import { configFromEnv, saveConfig, validateConfig } from '../backend/supabase';
@@ -263,7 +264,7 @@ export function SettingsScreen({ onRedoOnboarding }: { onRedoOnboarding: () => v
           {report && (report.errors.length > 0 ? <Notice kind="danger">Erreur : {report.errors[0]}</Notice> : report.conflicts > 0 ? <Notice kind="warn">{report.conflicts} conflit(s) à résoudre dans l’historique.</Notice> : null)}
           <div className="btn-row">
             <button className="btn primary" disabled={sync.running || !online} onClick={runSync}>{sync.running ? 'Synchronisation…' : 'Synchroniser maintenant'}</button>
-            <button className="btn ghost" disabled={sync.running || !online} onClick={async () => { await engine?.resetCursor(); await runSync(); setMsg('Resynchronisation complète effectuée.'); }}>
+            <button className="btn ghost" disabled={sync.running || !online} onClick={async () => { await engine?.resetCursor(); await app.mediaSync?.resetCursor(); await runSync(); setMsg('Resynchronisation complète effectuée.'); }}>
               Tout resynchroniser
             </button>
           </div>
@@ -271,9 +272,13 @@ export function SettingsScreen({ onRedoOnboarding }: { onRedoOnboarding: () => v
         </Section>
       )}
 
+      <Section title="Photos et notes vocales">
+        <StorageSettings />
+      </Section>
+
       <Section title="Sauvegarde et export">
         <div className="btn-row">
-          <button className="btn ghost" onClick={async () => download(`mon-coach-ia-${new Date().toISOString().slice(0, 10)}.json`, exportJSON(await store.list(userId!, { includeDeleted: true })), 'application/json')}>
+          <button className="btn ghost" onClick={async () => download(`mon-coach-ia-${new Date().toISOString().slice(0, 10)}.json`, exportJSON(await store.list(userId!, { includeDeleted: true }), await store.db.media.where('user_id').equals(userId!).toArray()), 'application/json')}>
             Exporter (JSON)
           </button>
           <button className="btn ghost" onClick={async () => download(`mon-coach-ia-${new Date().toISOString().slice(0, 10)}.csv`, exportCSV(await store.list(userId!)), 'text/csv;charset=utf-8')}>
